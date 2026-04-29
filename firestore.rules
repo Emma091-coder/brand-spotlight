@@ -1,0 +1,102 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+    
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['email']) && data.keys().size() == 1
+        && data.email is string && data.email.size() <= 200;
+    }
+    
+    function isValidPost(data) {
+      let requiredFields = data.keys().hasAll(['title', 'slug', 'excerpt', 'content', 'category', 'date', 'author', 'imageUrl']);
+      let allValid = data.title is string && data.title.size() <= 200
+        && data.slug is string && data.slug.size() <= 200
+        && data.excerpt is string && data.excerpt.size() <= 500
+        && data.content is string && data.content.size() <= 100000
+        && data.category is string && data.category.size() <= 100
+        && data.date is string && data.date.size() <= 100
+        && data.author is string && data.author.size() <= 100
+        && data.imageUrl is string && data.imageUrl.size() <= 500;
+        
+      let hasFeatured = !data.keys().hasAny(['featured']) || (data.featured is bool);
+      let hasAffiliateLink = !data.keys().hasAny(['affiliateLink']) || (data.affiliateLink is string && data.affiliateLink.size() <= 500);
+      
+      return requiredFields && allValid && hasFeatured && hasAffiliateLink;
+    }
+    
+    function isValidReview(data) {
+      let requiredFields = data.keys().hasAll(['title', 'slug', 'excerpt', 'content', 'category', 'rating', 'date', 'author', 'imageUrl', 'features', 'pricing', 'pros', 'cons', 'verdict']);
+      let allValid = data.title is string && data.title.size() <= 200
+        && data.slug is string && data.slug.size() <= 200
+        && data.excerpt is string && data.excerpt.size() <= 500
+        && data.content is string && data.content.size() <= 100000
+        && data.category is string && data.category.size() <= 100
+        && data.rating is number
+        && data.date is string && data.date.size() <= 100
+        && data.author is string && data.author.size() <= 100
+        && data.imageUrl is string && data.imageUrl.size() <= 500
+        && data.features is list && data.features.size() <= 50
+        && data.pricing is string && data.pricing.size() <= 200
+        && data.pros is list && data.pros.size() <= 50
+        && data.cons is list && data.cons.size() <= 50
+        && data.verdict is string && data.verdict.size() <= 2000;
+        
+      let hasFeatured = !data.keys().hasAny(['featured']) || (data.featured is bool);
+      let hasAffiliateLink = !data.keys().hasAny(['affiliateLink']) || (data.affiliateLink is string && data.affiliateLink.size() <= 500);
+      
+      return requiredFields && allValid && hasFeatured && hasAffiliateLink;
+    }
+
+    match /admins/{userId} {
+      allow create: if request.auth != null 
+                    && request.auth.uid == userId 
+                    && request.auth.token.email == 'okafore933@gmail.com' 
+                    && request.auth.token.email_verified == true
+                    && isValidAdmin(incoming())
+                    && incoming().email == request.auth.token.email;
+                    
+      allow get: if request.auth != null && request.auth.uid == userId;
+      allow list: if isAdmin();
+      allow update: if isAdmin() && isValidAdmin(incoming());
+      allow delete: if isAdmin();
+    }
+
+    match /posts/{postId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidId(postId) && isValidPost(incoming());
+      allow update: if isAdmin() && isValidId(postId) && isValidPost(incoming());
+      allow delete: if isAdmin();
+    }
+
+    match /reviews/{reviewId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidId(reviewId) && isValidReview(incoming());
+      allow update: if isAdmin() && isValidId(reviewId) && isValidReview(incoming());
+      allow delete: if isAdmin();
+    }
+  }
+}

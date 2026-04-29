@@ -1,0 +1,52 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Admins Collection
+    match /admins/{userId} {
+      // Bootstrap: Allow the specific email to create their own admin document
+      allow create: if request.auth != null 
+                    && request.auth.uid == userId 
+                    && request.auth.token.email == 'okafore933@gmail.com' 
+                    && request.auth.token.email_verified == true
+                    && incoming().keys().hasOnly(['email'])
+                    && incoming().email == request.auth.token.email;
+                    
+      allow get: if request.auth != null && request.auth.uid == userId;
+      allow list: if isAdmin();
+      allow update, delete: if isAdmin();
+    }
+
+    // Posts Collection
+    match /posts/{postId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Reviews Collection
+    match /reviews/{reviewId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+  }
+}
